@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太陽能電池元件模擬器 Solar Cell Device Simulator</title>
+<style>
+:root{--bg:#0b1020;--card:#141b31;--card2:#1a2340;--ink:#eef2ff;--mut:#9fb0d8;--acc:#ffb020;--acc2:#38bdf8;--good:#34d399;--bad:#fb7185;--line:#2a3760}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(900px 500px at 80% -10%,#3a2a05,transparent),var(--bg);color:var(--ink)}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:clamp(22px,5vw,34px);margin:6px 0 4px}.sub{color:var(--mut);margin:0 0 14px;line-height:1.6}
+.badge{display:inline-block;background:#3a2a05;color:var(--acc);border:1px solid #7a5a10;border-radius:999px;padding:2px 10px;font-size:12px;margin-right:6px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:880px){.grid{grid-template-columns:360px 1fr}}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:16px;margin:0 0 12px;color:var(--acc)}
+.ctl{margin:12px 0}.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-bottom:4px}
+.ctl output{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+button{background:#0e1530;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 13px;cursor:pointer;font-size:13px}
+button.on{background:var(--acc);color:#1a1200;border-color:var(--acc);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:620px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:#0e1530;border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut);font-weight:400}
+canvas{width:100%;height:250px;display:block;background:#0a0f22;border:1px solid var(--line);border-radius:12px}
+.note{font-size:13px;color:var(--mut);line-height:1.7}.note b{color:var(--ink)}
+footer{color:var(--mut);font-size:12px;line-height:1.7;margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.legend{font-size:12px;color:var(--mut);margin:6px 0 0}.sw{display:inline-block;width:14px;height:3px;vertical-align:middle;margin:0 4px 2px 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<span class="badge">近似模型 approximation</span><span class="badge">詳細平衡 detailed balance</span>
+<h1>☀️ 太陽能電池元件模擬器</h1>
+<p class="sub">Solar Cell Device Simulator — 以詳細平衡（Shockley–Queisser 思路）+ 單二極體模型計算光譜 EQE、J–V 曲線與效率上限。太陽光譜以 5778 K 黑體近似並正規化至入射功率（非 AM1.5G 實測光譜），結果為教學近似、非元件量測值。</p>
+<div class="grid">
+<section class="card">
+<h2>材料與元件參數</h2>
+<div class="presets" id="presets"></div>
+<div id="controls"></div>
+<p class="note">吸收係數模型：直接能隙 α ∝ √(E−Eg)、間接能隙（Si）α ∝ (E−Eg)²；EQE(E) = (1−R)·[1−exp(−αd)]，E &lt; Eg 時為 0（忽略次能隙吸收與光子回收細節）。</p>
+</section>
+<section>
+<div class="stats" id="stats"></div>
+<div class="card" style="margin-top:14px"><h2>J–V 與 P–V 曲線（照光）</h2>
+<canvas id="cvJV" width="640" height="250"></canvas>
+<p class="legend"><span class="sw" style="background:#ffb020"></span>J–V<span class="sw" style="background:#38bdf8"></span>P–V<span class="sw" style="background:#34d399"></span>最大功率點 MPP</p></div>
+<div class="card" style="margin-top:14px"><h2>光譜 EQE 與太陽光子通量</h2>
+<canvas id="cvEQE" width="640" height="250"></canvas>
+<p class="legend"><span class="sw" style="background:#ffb020"></span>EQE<span class="sw" style="background:#fb7185"></span>太陽光子通量（正規化）</p></div>
+<div class="card" style="margin-top:14px"><h2>效率上限 vs 能隙（詳細平衡）</h2>
+<canvas id="cvSQ" width="640" height="250"></canvas>
+<p class="note" id="sqNote"></p></div>
+<div class="card" style="margin-top:14px"><h2>模型說明</h2>
+<p class="note"><b>光生電流</b> J<sub>ph</sub> = q∫EQE(E)·Φ<sub>sun</sub>(E)dE。<b>輻射飽和電流</b> J<sub>0,rad</sub> 由電池溫度黑體輻射（半球發射）對 E ≥ Eg 積分；非輻射複合以外部輻射效率 ERE 計入：J<sub>0</sub> = J<sub>0,rad</sub>/ERE，ERE 每降 10 倍，V<sub>oc</sub> 約損失 60 mV（300 K）。<b>二極體方程</b> J = J<sub>ph</sub> − J<sub>0</sub>[exp((V+JR<sub>s</sub>)/nV<sub>T</sub>)−1] − (V+JR<sub>s</sub>)/R<sub>sh</sub>，以牛頓法逐點求解隱式方程。黑體近似下上限效率約 30–31%（Eg≈1.3 eV），低於 AM1.5G 的 SQ 上限 33.7%，因黑體光譜較寬、紅外尾巴較大——此差異本身即是模型近似的標示。</p></div>
+</section>
+</div>
+<footer>免責聲明：本頁為非營利教育用途之近似模擬（approximation），太陽光譜、吸收與複合皆為簡化模型，不代表任何實際電池之量測或保證效率，亦不構成投資或採購建議。</footer>
+</div>
+<script>
+"use strict";
+var Q=1.602176634e-19,H=6.62607015e-34,C=299792458,KB=1.380649e-23;
+var DIL=2.16e-5; // (R_sun/AU)^2 dilution
+function photonFlux(EeV,T){ // photons/m^2/s/eV, hemispherical blackbody
+  if(EeV<=0)return 0; var E=Q*EeV,x=E/(KB*T); if(x>700)return 0;
+  return 2*Math.PI*E*E/(Math.pow(H,3)*C*C)/(Math.exp(x)-1)*Q;
+}
+function integrate(f,a,b,n){ n=n||600; var dx=(b-a)/n,s=0,i;
+  for(i=0;i<=n;i++){var w=(i===0||i===n)?1:(i%2?4:2); s+=w*f(a+i*dx);} return s*dx/3; }
+var PIN_RAW=integrate(function(E){return DIL*photonFlux(E,5778)*Q*E;},0.05,4.5,900); // W/m^2 ~1339
+function sunFlux(EeV,pin){ return DIL*photonFlux(EeV,5778)*(pin/PIN_RAW); }
+var MATERIALS={
+ si:{name:"矽 Si",eg:1.12,direct:false,alpha0:8e3,thick:180},
+ gaas:{name:"砷化鎵 GaAs",eg:1.42,direct:true,alpha0:3e4,thick:3},
+ perov:{name:"鈣鈦礦 Perovskite",eg:1.55,direct:true,alpha0:2.5e4,thick:0.6},
+ cdte:{name:"碲化鎘 CdTe",eg:1.45,direct:true,alpha0:2e4,thick:4},
+ custom:{name:"自訂",eg:1.34,direct:true,alpha0:2e4,thick:2}
+};
+var state={mat:"si",eg:1.12,direct:false,alpha0:8e3,thick:180,refl:0.03,logERE:-2,n:1.05,rs:0.5,logRsh:3.7,temp:300,pin:1000};
+function alpha(E,s){ if(E<=s.eg)return 0; var d=E-s.eg;
+  return s.direct? s.alpha0*Math.sqrt(d) : s.alpha0*d*d; } // 1/cm, alpha0 scaled
+function eqe(E,s){ if(E<=s.eg)return 0;
+  return (1-s.refl)*(1-Math.exp(-alpha(E,s)*s.thick*1e-4)); }
+function jph(s){ return Q*integrate(function(E){return eqe(E,s)*sunFlux(E,s.pin);},s.eg,4.5,700)*0.1; } // mA/cm^2
+function j0rad(eg,temp){ return Q*integrate(function(E){return photonFlux(E,temp);},eg,4.5,700)*0.1; } // mA/cm^2
+function diodeJ(V,s,Jph,J0){ // solve J = Jph - J0(exp((V+J*Rs/1000)/(nVt))-1) - (V+J*Rs/1000)/Rsh*1000 ; J mA/cm2, Rs ohm cm2
+  var Vt=KB*s.temp/Q, Rsh=Math.pow(10,s.logRsh), J=Jph, i;
+  for(i=0;i<60;i++){ var Vd=V+J*s.rs/1000, ex=Math.exp(Math.min(80,Vd/(s.n*Vt)));
+    var f=J-Jph+J0*(ex-1)+Vd/Rsh*1000;
+    var df=1+J0*ex*s.rs/1000/(s.n*Vt)+s.rs/Rsh;
+    var step=f/df; J-=step; if(Math.abs(step)<1e-10)break; }
+  return J;
+}
+function compute(s){
+  var Jph=jph(s), J0=j0rad(s.eg,s.temp)/Math.pow(10,s.logERE), Vt=KB*s.temp/Q;
+  var jsc=diodeJ(0,s,Jph,J0);
+  var lo=0,hi=s.eg+0.3,i; // Voc bisection J=0
+  for(i=0;i<80;i++){var mid=(lo+hi)/2; if(diodeJ(mid,s,Jph,J0)>0)lo=mid; else hi=mid;}
+  var voc=(lo+hi)/2, vmpp=0,jmpp=0,pmax=-1;
+  for(i=0;i<=400;i++){var V=voc*i/400,J=diodeJ(V,s,Jph,J0),P=V*J;
+    if(P>pmax){pmax=P;vmpp=V;jmpp=J;}}
+  var ff=(voc*jsc>0)?pmax/(voc*jsc):0;
+  var eta=pmax/(s.pin*0.1)*100; // pin W/m2 -> mW/cm2 = pin*0.1 ; pmax mW/cm2
+  return {jph:Jph,j0:J0,jsc:jsc,voc:voc,vmpp:vmpp,jmpp:jmpp,pmax:pmax,ff:ff,eta:eta,vt:Vt};
+}
+function sqLimit(eg,temp,pin){ // ideal: EQE=1 above Eg, ERE=1, Rs=0,Rsh=inf,n=1
+  var s={eg:eg,direct:true,alpha0:1e9,thick:1e4,refl:0,logERE:0,n:1,rs:0,logRsh:12,temp:temp,pin:pin};
+  return compute(s);
+}
+var _sqCache={};
+function sqCurve(temp,pin){ var key=temp+"|"+pin; if(_sqCache[key])return _sqCache[key];
+  var pts=[],best={eg:0,eta:0},eg;
+  for(eg=0.5;eg<=2.501;eg+=0.05){var r=sqLimit(eg,temp,pin);pts.push({eg:eg,eta:r.eta,voc:r.voc,jsc:r.jsc});
+    if(r.eta>best.eta)best={eg:eg,eta:r.eta};}
+  var out={pts:pts,best:best}; _sqCache[key]=out; return out;
+}
+/* ---------- UI ---------- */
+var CTLS=[
+ ["eg","能隙 Eg (eV)",0.6,2.4,0.01,function(v){return v.toFixed(2)+" eV";}],
+ ["thick","吸收層厚度 (µm)",0.2,300,0.1,function(v){return v.toFixed(1)+" µm";}],
+ ["refl","反射損失 R",0,0.4,0.01,function(v){return (v*100).toFixed(0)+"%";}],
+ ["logERE","log₁₀ ERE（外部輻射效率）",-6,0,0.1,function(v){return "10^"+v.toFixed(1);}],
+ ["n","理想因子 n",1,2,0.01,function(v){return v.toFixed(2);}],
+ ["rs","串聯電阻 Rs (Ω·cm²)",0,5,0.05,function(v){return v.toFixed(2);}],
+ ["logRsh","log₁₀ Rsh (Ω·cm²)",1,6,0.1,function(v){return "10^"+v.toFixed(1);}],
+ ["temp","電池溫度 (K)",250,350,1,function(v){return v.toFixed(0)+" K";}],
+ ["pin","入射功率 (W/m²)",100,2000,10,function(v){return v.toFixed(0)+" W/m²";}]
+];
+var ctlEls={};
+function buildUI(){
+  var pr=document.getElementById("presets");
+  Object.keys(MATERIALS).forEach(function(k){var b=document.createElement("button");
+    b.textContent=MATERIALS[k].name;b.dataset.mat=k;b.id="preset-"+k;
+    b.addEventListener("click",function(){applyMaterial(k);});pr.appendChild(b);});
+  var box=document.getElementById("controls");
+  CTLS.forEach(function(c){var d=document.createElement("div");d.className="ctl";
+    d.innerHTML='<label><span>'+c[1]+'</span><output id="out-'+c[0]+'"></output></label>'+
+      '<input type="range" id="in-'+c[0]+'" min="'+c[2]+'" max="'+c[3]+'" step="'+c[4]+'">';
+    box.appendChild(d); ctlEls[c[0]]={input:d.querySelector("input"),out:d.querySelector("output"),fmt:c[5]};
+    ctlEls[c[0]].input.addEventListener("input",function(){
+      state[c[0]]=parseFloat(this.value); if(c[0]==="eg"||c[0]==="thick")markCustom(); render();});
+  });
+}
+function markCustom(){ state.mat="custom"; syncPresets(); }
+function syncPresets(){ var bs=document.querySelectorAll("#presets button");
+  for(var i=0;i<bs.length;i++)bs[i].className=(bs[i].dataset.mat===state.mat)?"on":""; }
+function applyMaterial(k){ var m=MATERIALS[k]; state.mat=k; state.eg=m.eg;
+  state.direct=m.direct; state.alpha0=m.alpha0; state.thick=m.thick; syncPresets(); render(); }
+function syncControls(){ CTLS.forEach(function(c){var e=ctlEls[c[0]];
+  e.input.value=state[c[0]]; e.out.textContent=c[5](state[c[0]]);}); }
+function ctxOf(id){ try{var cv=document.getElementById(id); if(!cv)return null;
+  var dpr=window.devicePixelRatio||1,w=cv.clientWidth||640,h=250;
+  if(cv.width!==Math.round(w*dpr)){cv.width=w*dpr;cv.height=h*dpr;}
+  var x=cv.getContext("2d"); if(!x)return null; x.setTransform(dpr,0,0,dpr,0,0);
+  return {x:x,w:w,h:h}; }catch(e){return null;} }
+function axes(g,x0,x1,y0,y1,xl,yl){ var x=g.x,L=46,R=12,T=12,B=32,W=g.w-L-R,H=g.h-T-B;
+  x.strokeStyle="#2a3760";x.fillStyle="#9fb0d8";x.font="11px system-ui";x.lineWidth=1;
+  x.strokeRect(L,T,W,H);
+  for(var i=0;i<=4;i++){var xv=x0+(x1-x0)*i/4,yv=y0+(y1-y0)*i/4;
+    x.fillText(xv.toFixed(2),L+W*i/4-10,g.h-18);
+    x.fillText(yv.toFixed(y1-y0<2?2:0),6,T+H-H*i/4+4);}
+  x.fillText(xl,L+W/2-20,g.h-4); x.save();x.translate(12,T+H/2);x.rotate(-Math.PI/2);
+  x.fillText(yl,-24,0);x.restore();
+  return {px:function(v){return L+W*(v-x0)/(x1-x0);},py:function(v){return T+H*(1-(v-y0)/(y1-y0));}};
+}
+function line(g,pts,color){ var x=g.x;x.strokeStyle=color;x.lineWidth=2;x.beginPath();
+  pts.forEach(function(p,i){ i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]); }); x.stroke(); }
+var last=null,lastSQ=null;
+function render(){
+  syncControls();
+  var r=compute(state); last=r;
+  var sq=sqCurve(state.temp,state.pin); lastSQ=sq;
+  var ideal=sqLimit(state.eg,state.temp,state.pin);
+  var stats=[["效率 η",r.eta.toFixed(2),"%"],["V_oc",r.voc.toFixed(3),"V"],
+    ["J_sc",r.jsc.toFixed(2),"mA/cm²"],["填充因子 FF",(r.ff*100).toFixed(1),"%"],
+    ["P_max",r.pmax.toFixed(2),"mW/cm²"],["V_mpp / J_mpp",r.vmpp.toFixed(3)+" / "+r.jmpp.toFixed(1),"V · mA/cm²"],
+    ["同 Eg 理想上限",ideal.eta.toFixed(2),"%"],["上限損失",(ideal.eta-r.eta).toFixed(2),"百分點"]];
+  document.getElementById("stats").innerHTML=stats.map(function(s){
+    return '<div class="stat"><div class="k">'+s[0]+'</div><div class="v">'+s[1]+
+      ' <span class="u">'+s[2]+'</span></div></div>';}).join("");
+  document.getElementById("sqNote").innerHTML="黑體光譜近似下，詳細平衡上限峰值約 <b>"+
+    sq.best.eta.toFixed(1)+"%</b>（Eg ≈ "+sq.best.eg.toFixed(2)+" eV，"+state.temp+
+    " K）。目前 Eg = "+state.eg.toFixed(2)+" eV 的理想上限 "+ideal.eta.toFixed(2)+
+    "%，實際（模型）效率 "+r.eta.toFixed(2)+"%。";
+  drawJV(r); drawEQE(); drawSQ(sq,r);
+}
+function drawJV(r){ var g=ctxOf("cvJV"); if(!g)return;
+  g.x.clearRect(0,0,g.w,g.h);
+  var xmax=r.voc*1.08, ymax=Math.max(r.jsc*1.15,1);
+  var a=axes(g,0,xmax,0,ymax,"V (V)","J (mA/cm²) / P");
+  var Jph=r.jph,J0=r.j0,ptsJ=[],ptsP=[],i,V,J;
+  var pscale=ymax/Math.max(r.pmax*1.15,0.01);
+  for(i=0;i<=120;i++){V=xmax*i/120;J=diodeJ(V,state,Jph,J0);
+    ptsJ.push([a.px(V),a.py(Math.max(0,J))]);ptsP.push([a.px(V),a.py(Math.max(0,V*J*pscale))]);}
+  line(g,ptsP,"#38bdf8"); line(g,ptsJ,"#ffb020");
+  g.x.fillStyle="#34d399";g.x.beginPath();
+  g.x.arc(a.px(r.vmpp),a.py(r.jmpp),5,0,7);g.x.fill();
+}
+function drawEQE(){ var g=ctxOf("cvEQE"); if(!g)return;
+  g.x.clearRect(0,0,g.w,g.h);
+  var a=axes(g,0.4,3.6,0,1.05,"光子能量 E (eV)","EQE / 通量（正規化）");
+  var maxPhi=0,E; for(E=0.4;E<=3.6;E+=0.02)maxPhi=Math.max(maxPhi,sunFlux(E,state.pin));
+  var p1=[],p2=[];
+  for(E=0.4;E<=3.6;E+=0.02){p1.push([a.px(E),a.py(eqe(E,state))]);
+    p2.push([a.px(E),a.py(sunFlux(E,state.pin)/maxPhi)]);}
+  line(g,p2,"#fb7185"); line(g,p1,"#ffb020");
+  g.x.strokeStyle="#9fb0d8";g.x.setLineDash([4,4]);g.x.beginPath();
+  g.x.moveTo(a.px(state.eg),a.py(0));g.x.lineTo(a.px(state.eg),a.py(1.05));g.x.stroke();
+  g.x.setLineDash([]);g.x.fillStyle="#9fb0d8";g.x.fillText("Eg",a.px(state.eg)+4,a.py(1.0));
+}
+function drawSQ(sq,r){ var g=ctxOf("cvSQ"); if(!g)return;
+  g.x.clearRect(0,0,g.w,g.h);
+  var a=axes(g,0.5,2.5,0,Math.max(35,sq.best.eta*1.15),"Eg (eV)","上限效率 (%)");
+  line(g,sq.pts.map(function(p){return [a.px(p.eg),a.py(p.eta)];}),"#38bdf8");
+  g.x.fillStyle="#ffb020";g.x.beginPath();g.x.arc(a.px(state.eg),a.py(r.eta),5,0,7);g.x.fill();
+  g.x.fillStyle="#34d399";g.x.beginPath();g.x.arc(a.px(sq.best.eg),a.py(sq.best.eta),5,0,7);g.x.fill();
+}
+buildUI(); syncPresets(); render();
+window.__app={state:state,MATERIALS:MATERIALS,photonFlux:photonFlux,sunFlux:sunFlux,
+  alpha:alpha,eqe:eqe,jph:jph,j0rad:j0rad,diodeJ:diodeJ,compute:compute,
+  sqLimit:sqLimit,sqCurve:sqCurve,applyMaterial:applyMaterial,render:render,
+  getLast:function(){return last;},getSQ:function(){return lastSQ;},PIN_RAW:PIN_RAW};
+</script>
+</body>
+</html>
